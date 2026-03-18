@@ -1,0 +1,12 @@
+{
+  "name": "ai-bridge",
+  "version": "1.0.0",
+  "description": "Bridge VS Code with any AI website via WebSocket — no API keys needed",
+  "scripts": {
+    "start": "node server/server.js",
+    "server": "node server/server.js"
+  },
+  "keywords": ["vscode", "ai", "bridge", "websocket"],
+  "author": "",
+  "license": "MIT"
+}

@@ -1,0 +1,63 @@
+{
+  "name": "ai-bridge",
+  "displayName": "AI Bridge",
+  "description": "Send code to Claude, ChatGPT, or Gemini directly from VS Code — no API keys needed.",
+  "version": "1.0.0",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "aiBridge.sendToAI",
+        "title": "Send to AI"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "aiBridge.sendToAI",
+        "key": "ctrl+shift+a",
+        "mac": "cmd+shift+a",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "aiBridge.sendToAI",
+          "group": "navigation",
+          "when": "editorTextFocus"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "aiBridgeSidebar",
+          "title": "AI Bridge",
+          "icon": "media/robot.svg"
+        }
+      ]
+    },
+    "views": {
+      "aiBridgeSidebar": [
+        {
+          "type": "webview",
+          "id": "aiBridge.chatView",
+          "name": "Chat"
+        }
+      ]
+    }
+  },
+  "dependencies": {
+    "ws": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Bridge Chat</title>
+  <style>
+    :root {
+      --bg: var(--vscode-editor-background);
+      --fg: var(--vscode-editor-foreground);
+      --btn-bg: var(--vscode-button-background);
+      --btn-fg: var(--vscode-button-foreground);
+      --btn-hover: var(--vscode-button-hoverBackground);
+      --input-bg: var(--vscode-input-background);
+      --input-fg: var(--vscode-input-foreground);
+      --input-border: var(--vscode-input-border, #333);
+      --border: var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+      --user-msg: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.1));
+      --ai-msg: transparent;
+      --success: var(--vscode-testing-iconPassed, #23d18b);
+      --error: var(--vscode-testing-iconFailed, #f14c4c);
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI");
+      font-size: var(--vscode-font-size, 13px);
+      background-color: var(--bg);
+      color: var(--fg);
+    }
+    #header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    #status {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      opacity: 0.8;
+    }
+    .indicator {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--error);
+    }
+    .indicator.connected {
+      background-color: var(--success);
+    }
+    #clear-btn {
+      background: transparent;
+      color: var(--fg);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      padding: 4px 8px;
+      border-radius: 3px;
+      font-size: 11px;
+      opacity: 0.8;
+      transition: all 0.2s;
+    }
+    #clear-btn:hover {
+      background: var(--user-msg);
+      opacity: 1;
+    }
+    #chat-history {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .message {
+      line-height: 1.5;
+      padding: 10px 12px;
+      border-radius: 6px;
+      word-wrap: break-word;
+      font-size: 13px;
+    }
+    .message.user {
+      background-color: var(--user-msg);
+      align-self: flex-end;
+      width: 85%;
+      border-bottom-right-radius: 2px;
+    }
+    .message.ai {
+      background-color: var(--ai-msg);
+      align-self: flex-start;
+      width: 95%;
+      padding: 10px 12px;
+    }
+
+    /* ── Artifact cards — shown when Claude creates a file ── */
+    .artifact-card {
+      margin: 10px 0 4px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--input-bg);
+    }
+    .artifact-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .artifact-icon { font-size: 16px; }
+    .artifact-name { flex: 1; }
+    .artifact-size { font-size: 10px; opacity: 0.5; }
+    .artifact-actions {
+      display: flex;
+      gap: 6px;
+      padding: 8px 10px;
+    }
+    .artifact-btn {
+      flex: 1;
+      padding: 5px 8px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: transparent;
+      color: var(--fg);
+      cursor: pointer;
+      font-size: 11px;
+      font-family: inherit;
+      transition: all 0.15s;
+    }
+    .artifact-btn:hover { background: var(--user-msg); }
+    .artifact-btn.primary {
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      border-color: var(--btn-bg);
+      font-weight: 600;
+    }
+    .artifact-btn.primary:hover { opacity: 0.85; }
+
+    /* ── Streaming bubble: blinking cursor while AI is typing ── */
+    .message.ai.streaming .message-content::after {
+      content: '▌';
+      display: inline-block;
+      color: var(--btn-bg, #6366f1);
+      animation: blink 0.7s step-start infinite;
+      margin-left: 1px;
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0; }
+    }
+
+    .message-content {
+      word-break: break-word;
+      overflow-wrap: break-word;
+      white-space: normal;
+    }
+    .message-header {
+      font-weight: 600;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      text-transform: uppercase;
+      opacity: 0.7;
+    }
+    .message pre {
+      background-color: var(--input-bg);
+      padding: 10px;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+      border-bottom-right-radius: 4px;
+      margin: 0;
+    }
+    .code-container {
+      margin: 8px 0;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--bg);
+      padding: 4px 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: 11px;
+      opacity: 0.8;
+    }
+    .code-actions {
+      display: flex;
+      gap: 4px;
+    }
+    .action-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--fg);
+      padding: 2px 6px;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 10px;
+    }
+    .action-btn:hover {
+      background: var(--input-bg);
+      opacity: 1;
+    }
+    .message code {
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-size: 12px;
+    }
+    .message p {
+      margin: 0 0 8px 0;
+    }
+    .message p:last-child {
+      margin: 0;
+    }
+    #loading {
+      display: none;
+      padding: 0 10px 14px;
+      font-size: 12px;
+      opacity: 0.6;
+      font-style: italic;
+    }
+    #autocomplete-menu {
+      display: none;
+      position: absolute;
+      bottom: 100%;
+      left: 10px;
+      right: 10px;
+      margin-bottom: 5px;
+      background: var(--card, var(--vscode-editorWidget-background));
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      max-height: 200px;
+      overflow-y: auto;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      z-index: 100;
+      flex-direction: column;
+    }
+    .ac-item {
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 13px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ac-item:last-child { border-bottom: none; }
+    .ac-item:hover, .ac-item.selected {
+      background: var(--vscode-list-hoverBackground);
+      color: var(--vscode-list-hoverForeground);
+    }
+    .ac-icon { opacity: 0.6; font-size: 14px; }
+    .ac-name { font-weight: 500; }
+    .ac-path {
+      font-size: 11px;
+      opacity: 0.5;
+      margin-left: auto;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 150px;
+    }
+    #attached-files {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 0 10px;
+      margin-bottom: 8px;
+    }
+    .file-pill {
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .file-pill-remove { cursor: pointer; opacity: 0.6; font-weight: bold; }
+    .file-pill-remove:hover { opacity: 1; color: var(--error); }
+    #input-area {
+      position: relative;
+      padding: 12px 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex-shrink: 0;
+      background-color: var(--bg);
+    }
+    #ai-selector {
+      display: flex;
+      gap: 6px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      background: var(--bg);
+    }
+    .ai-btn {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 5px 4px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: transparent;
+      color: var(--fg);
+      cursor: pointer;
+      font-size: 11px;
+      font-family: inherit;
+      transition: all 0.15s;
+      opacity: 0.7;
+      position: relative;
+    }
+    .ai-btn:hover { opacity: 1; background: var(--user-msg); }
+    .ai-btn.active {
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      border-color: var(--btn-bg);
+      opacity: 1;
+      font-weight: 600;
+    }
+    .ai-btn.unavailable { opacity: 0.35; cursor: default; }
+    .ai-btn.unavailable:hover { background: transparent; opacity: 0.35; }
+    .ai-avail-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--error);
+      flex-shrink: 0;
+    }
+    .ai-avail-dot.open { background: var(--success); }
+    #agent-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      font-size: 11px;
+      background: var(--bg);
+    }
+    #agent-label { opacity: 0.8; }
+    #agent-label.active { color: var(--success); font-weight: 600; opacity: 1; }
+    .toggle-wrap { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .toggle-track {
+      width: 32px; height: 16px;
+      border-radius: 8px;
+      background: var(--border);
+      position: relative;
+      transition: background 0.2s;
+    }
+    .toggle-track.on { background: var(--success); }
+    .toggle-thumb {
+      position: absolute;
+      top: 2px; left: 2px;
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      background: white;
+      transition: left 0.2s;
+    }
+    .toggle-track.on .toggle-thumb { left: 18px; }
+    .message.thinking {
+      background: rgba(99, 102, 241, 0.08);
+      border-left: 3px solid #6366f1;
+      font-style: italic;
+      opacity: 0.9;
+    }
+    .message.plan {
+      background: rgba(34, 197, 94, 0.07);
+      border-left: 3px solid var(--success);
+    }
+    .message.action {
+      background: transparent;
+      padding: 4px 12px;
+      font-size: 12px;
+      font-family: var(--vscode-editor-font-family, monospace);
+    }
+    .plan-step { display: flex; gap: 8px; padding: 2px 0; align-items: baseline; }
+    .plan-step .check { font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <div id="status">
+      <div id="status-indicator" class="indicator"></div>
+      <span id="status-text">Disconnected</span>
+    </div>
+    <button id="clear-btn">Clear Chat</button>
+  </div>
+
+  <div id="ai-selector">
+    <button class="ai-btn active" data-target="claude" title="Claude (claude.ai)">
+      <span class="ai-avail-dot" id="dot-claude"></span>
+      🟠 Claude
+    </button>
+    <button class="ai-btn" data-target="chatgpt" title="ChatGPT (chatgpt.com)">
+      <span class="ai-avail-dot" id="dot-chatgpt"></span>
+      🟢 ChatGPT
+    </button>
+    <button class="ai-btn" data-target="gemini" title="Gemini (gemini.google.com)">
+      <span class="ai-avail-dot" id="dot-gemini"></span>
+      🔵 Gemini
+    </button>
+  </div>
+
+  <div id="agent-bar">
+    <span id="agent-label">🤖 Agent Mode</span>
+    <div class="toggle-wrap" id="agent-toggle" title="Toggle agent mode — AI edits files automatically">
+      <div class="toggle-track" id="agent-track">
+        <div class="toggle-thumb"></div>
+      </div>
+      <span id="agent-toggle-label">OFF</span>
+    </div>
+  </div>
+
+  <div id="chat-history"></div>
+  <div id="loading">✨ AI is typing...</div>
+
+  <div id="input-area">
+    <div id="autocomplete-menu"></div>
+    <div id="attached-files"></div>
+    <textarea id="message-input" placeholder="Ask AI or type @ to mention a file..."></textarea>
+    <button id="send-btn">Send</button>
+  </div>
+
+  <script>
+    const vscode = acquireVsCodeApi();
+
+    // State
+    let state = vscode.getState() || { messages: [], attachedFiles: [], selectedAI: 'claude' };
+    if (!state.attachedFiles) state.attachedFiles = [];
+    if (!state.selectedAI) state.selectedAI = 'claude';
+
+    let availableAIs = { claude: true, chatgpt: true, gemini: true };
+
+    const AI_LABELS = {
+      claude:  'Claude (claude.ai)',
+      chatgpt: 'ChatGPT (chatgpt.com)',
+      gemini:  'Gemini (gemini.google.com)',
+    };
+    const AI_URLS = {
+      claude:  'https://claude.ai',
+      chatgpt: 'https://chatgpt.com',
+      gemini:  'https://gemini.google.com',
+    };
+
+    // Elements
+    const chatHistory    = document.getElementById('chat-history');
+    const messageInput   = document.getElementById('message-input');
+    const sendBtn        = document.getElementById('send-btn');
+    const clearBtn       = document.getElementById('clear-btn');
+    const loadingEl      = document.getElementById('loading');
+    const statusText     = document.getElementById('status-text');
+    const statusIndicator = document.getElementById('status-indicator');
+    const autocompleteMenu = document.getElementById('autocomplete-menu');
+    const attachedFilesEl  = document.getElementById('attached-files');
+    const aiButtons        = document.querySelectorAll('.ai-btn');
+
+    // ── Streaming state ─────────────────────────────────────────────
+    // Holds the live AI bubble being updated while the AI is typing.
+    let streamingBubble = null;
+
+    // ── AI Selector ──────────────────────────────────────────────────
+    function setSelectedAI(target, save = true) {
+      state.selectedAI = target;
+      if (save) vscode.setState(state);
+      aiButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.target === target));
+      vscode.postMessage({ type: 'switchAI', target });
+    }
+
+    function updateAvailability(ais) {
+      availableAIs = { ...availableAIs, ...ais };
+      aiButtons.forEach(btn => {
+        const t = btn.dataset.target;
+        const dot = document.getElementById('dot-' + t);
+        const open = availableAIs[t];
+        if (dot) dot.className = 'ai-avail-dot' + (open ? ' open' : '');
+        btn.classList.toggle('unavailable', !open);
+        btn.title = open
+          ? AI_LABELS[t] + ' — Ready'
+          : AI_LABELS[t] + ' — Open ' + AI_URLS[t] + ' in Chrome first';
+      });
+    }
+
+    aiButtons.forEach(btn => btn.addEventListener('click', () => setSelectedAI(btn.dataset.target)));
+    setSelectedAI(state.selectedAI, false);
+    updateAvailability(availableAIs);
+
+    // ── Agent Mode Toggle ─────────────────────────────────────────────
+    if (!state.agentMode) state.agentMode = false;
+    const agentTrack       = document.getElementById('agent-track');
+    const agentToggleLabel = document.getElementById('agent-toggle-label');
+    const agentLabel       = document.getElementById('agent-label');
+
+    function setAgentModeUI(enabled, notify = true) {
+      state.agentMode = enabled;
+      vscode.setState(state);
+      agentTrack.className = 'toggle-track' + (enabled ? ' on' : '');
+      agentToggleLabel.textContent = enabled ? 'ON' : 'OFF';
+      agentLabel.className = enabled ? 'active' : '';
+      if (notify) vscode.postMessage({ type: 'agentMode', enabled });
+    }
+
+    document.getElementById('agent-toggle').addEventListener('click', () => setAgentModeUI(!state.agentMode));
+    setAgentModeUI(state.agentMode, false);
+
+    let isAutocompleteOpen = false;
+    let autocompleteSelectedIndex = 0;
+    let currentSearchTerm = "";
+    let searchStartPos = -1;
+
+    function updateStatus(connected) {
+      statusIndicator.className = 'indicator' + (connected ? ' connected' : '');
+      statusText.textContent = connected ? 'Connected' : 'Disconnected';
+    }
+
+    function renderMessages() {
+      chatHistory.innerHTML = '';
+      state.messages.forEach(msg => appendMessageElement(msg.role, msg.content));
+      scrollToBottom();
+    }
+
+    function renderAttachedFiles() {
+      attachedFilesEl.innerHTML = '';
+      state.attachedFiles.forEach((file, index) => {
+        const pill = document.createElement('div');
+        pill.className = 'file-pill';
+        pill.innerHTML = `<span>📄 ${file.name}</span><span class="file-pill-remove" data-index="${index}">×</span>`;
+        attachedFilesEl.appendChild(pill);
+      });
+      document.querySelectorAll('.file-pill-remove').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const idx = parseInt(e.target.getAttribute('data-index'));
+          state.attachedFiles.splice(idx, 1);
+          vscode.setState(state);
+          renderAttachedFiles();
+        });
+      });
+    }
+
+    function formatMessage(text) {
+      let html = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      html = html.replace(/\`\`\`(.*?)\n([\s\S]*?)\`\`\`/g, (match, lang, code) => {
+        const safeCode = code.replace(/"/g, '&quot;');
+        return `<div class="code-container">
+          <div class="code-header">
+            <span class="code-lang">${lang || ''}</span>
+            <div class="code-actions">
+              <button class="action-btn insert-code" data-code="${safeCode}">📥 Insert</button>
+              <button class="action-btn copy-code" data-code="${safeCode}">📋 Copy</button>
+            </div>
+          </div>
+          <pre><code class="language-${lang}">${code}</code></pre>
+        </div>`;
+      });
+      html = html.replace(/\`([^`\n]+)\`/g, '<code>$1</code>');
+      html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      html = html.replace(/\n/g, '<br/>');
+      return html;
+    }
+
+    function appendMessageElement(role, text, extraClass = '') {
+      const div = document.createElement('div');
+      div.className = 'message ' + role + (extraClass ? ' ' + extraClass : '');
+
+      const header = document.createElement('div');
+      header.className = 'message-header';
+
+      if (role === 'thinking') {
+        header.innerHTML = '💭 Thinking';
+        const content = document.createElement('div');
+        content.className = 'message-content';
+        content.style.fontStyle = 'italic';
+        content.textContent = text;
+        div.appendChild(header);
+        div.appendChild(content);
+        chatHistory.appendChild(div);
+        scrollToBottom();
+        return;
+      }
+
+      if (role === 'plan') {
+        header.innerHTML = '📋 Plan';
+        div.appendChild(header);
+        const steps = Array.isArray(text) ? text : [text];
+        steps.forEach(step => {
+          const row = document.createElement('div');
+          row.className = 'plan-step';
+          row.innerHTML = `<span class="check">☐</span><span>${step}</span>`;
+          div.appendChild(row);
+        });
+        chatHistory.appendChild(div);
+        scrollToBottom();
+        return;
+      }
+
+      if (role === 'action') {
+        const el = document.createElement('div');
+        el.className = 'message action';
+        el.textContent = text;
+        if (text.startsWith('✅'))      el.style.color = 'var(--success)';
+        else if (text.startsWith('⚠️')) el.style.color = '#f59e0b';
+        else if (text.startsWith('❌')) el.style.color = 'var(--error)';
+        else if (text.startsWith('🚫')) el.style.color = 'var(--error)';
+        else if (text.startsWith('⚡')) el.style.color = '#60a5fa';
+        chatHistory.appendChild(el);
+        scrollToBottom();
+        return;
+      }
+
+      header.innerHTML = role === 'ai' ? '🤖 AI Bridge' : '👤 You';
+      const content = document.createElement('div');
+      content.className = 'message-content';
+      content.innerHTML = formatMessage(text);
+
+      if (role === 'ai') {
+        div.appendChild(header);
+        content.querySelectorAll('.insert-code').forEach(btn => {
+          btn.addEventListener('click', () => {
+            vscode.postMessage({ type: 'insertCode', text: btn.getAttribute('data-code') });
+            const orig = btn.innerText;
+            btn.innerText = '✅ Inserted';
+            setTimeout(() => btn.innerText = orig, 1500);
+          });
+        });
+        content.querySelectorAll('.copy-code').forEach(btn => {
+          btn.addEventListener('click', () => {
+            navigator.clipboard.writeText(btn.getAttribute('data-code'));
+            const orig = btn.innerText;
+            btn.innerText = '✅ Copied';
+            setTimeout(() => btn.innerText = orig, 1500);
+          });
+        });
+      }
+
+      div.appendChild(content);
+      chatHistory.appendChild(div);
+      scrollToBottom();
+      return div;
+    }
+
+    // ── Artifact cards ─────────────────────────────────────────────
+
+    function renderArtifactCards(artifacts) {
+      if (!artifacts || artifacts.length === 0) return null;
+      const wrapper = document.createElement('div');
+
+      artifacts.forEach((artifact, i) => {
+        const name = artifact.title || `file_${i + 1}`;
+        const size = (artifact.code.length / 1024).toFixed(1) + ' KB';
+        const card = document.createElement('div');
+        card.className = 'artifact-card';
+        card.innerHTML = `
+          <div class="artifact-header">
+            <span class="artifact-icon">📄</span>
+            <span class="artifact-name">${name}</span>
+            <span class="artifact-size">${size}</span>
+          </div>
+          <div class="artifact-actions">
+            <button class="artifact-btn primary" data-action="create" data-index="${i}">✅ Create File</button>
+            <button class="artifact-btn" data-action="copy" data-index="${i}">📋 Copy</button>
+            <button class="artifact-btn" data-action="preview" data-index="${i}">👁 Preview</button>
+          </div>
+        `;
+
+        // Wire buttons
+        card.querySelectorAll('.artifact-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const action = btn.dataset.action;
+            const idx = parseInt(btn.dataset.index);
+            if (action === 'create') {
+              vscode.postMessage({ type: 'artifactAction', action: 'create', artifact: artifacts[idx] });
+              btn.textContent = '⏳ Creating...';
+              btn.disabled = true;
+            } else if (action === 'copy') {
+              navigator.clipboard.writeText(artifacts[idx].code);
+              const orig = btn.textContent;
+              btn.textContent = '✅ Copied!';
+              setTimeout(() => btn.textContent = orig, 1500);
+            } else if (action === 'preview') {
+              vscode.postMessage({ type: 'artifactAction', action: 'preview', artifact: artifacts[idx] });
+            }
+          });
+        });
+
+        wrapper.appendChild(card);
+      });
+
+      return wrapper;
+    }
+
+    // ── Streaming helpers ─────────────────────────────────────────────
+
+    /**
+     * Create a new AI message bubble in "streaming" state.
+     * The CSS ::after cursor blinks while the class is present.
+     */
+    function createStreamingBubble() {
+      const div = document.createElement('div');
+      div.className = 'message ai streaming';
+
+      const header = document.createElement('div');
+      header.className = 'message-header';
+      header.innerHTML = '🤖 AI Bridge';
+
+      const content = document.createElement('div');
+      content.className = 'message-content';
+
+      div.appendChild(header);
+      div.appendChild(content);
+      chatHistory.appendChild(div);
+      scrollToBottom();
+      return { div, content };
+    }
+
+    /**
+     * Update the live streaming bubble with new partial text.
+     * content.js sends the full accumulated text each tick, not just a delta.
+     */
+    function updateStreamingBubble(text) {
+      if (!streamingBubble) {
+        streamingBubble = createStreamingBubble();
+      }
+      // Use innerText for partial updates (no markdown yet — keeps it fast)
+      streamingBubble.content.innerText = text;
+      scrollToBottom();
+    }
+
+    /**
+     * Finalize the streaming bubble: apply full markdown formatting,
+     * remove the blinking cursor, wire up Insert/Copy buttons.
+     */
+    function finalizeStreamingBubble(text) {
+      if (streamingBubble) {
+        // Apply proper markdown formatting now that the full text is here
+        streamingBubble.content.innerHTML = formatMessage(text);
+        streamingBubble.div.classList.remove('streaming');
+
+        // Wire up any code action buttons in the final rendered HTML
+        streamingBubble.content.querySelectorAll('.insert-code').forEach(btn => {
+          btn.addEventListener('click', () => {
+            vscode.postMessage({ type: 'insertCode', text: btn.getAttribute('data-code') });
+            const orig = btn.innerText;
+            btn.innerText = '✅ Inserted';
+            setTimeout(() => btn.innerText = orig, 1500);
+          });
+        });
+        streamingBubble.content.querySelectorAll('.copy-code').forEach(btn => {
+          btn.addEventListener('click', () => {
+            navigator.clipboard.writeText(btn.getAttribute('data-code'));
+            const orig = btn.innerText;
+            btn.innerText = '✅ Copied';
+            setTimeout(() => btn.innerText = orig, 1500);
+          });
+        });
+
+        streamingBubble = null;
+      } else {
+        // Fast response — no partials arrived, just render it directly
+        appendMessageElement('ai', text);
+      }
+    }
+
+    function scrollToBottom() {
+      setTimeout(() => { chatHistory.scrollTop = chatHistory.scrollHeight; }, 50);
+    }
+
+    function sendMessage() {
+      const text = messageInput.value.trim();
+      const files = [...state.attachedFiles];
+      if (!text && files.length === 0) return;
+
+      let displayMsg = text;
+      if (files.length > 0) displayMsg += `\n\n*(Attached ${files.length} file${files.length > 1 ? 's' : ''})*`;
+
+      state.messages.push({ role: 'user', content: displayMsg });
+      vscode.setState(state);
+      appendMessageElement('user', displayMsg);
+
+      vscode.postMessage({ type: 'sendMessage', text, attachedFiles: files });
+
+      messageInput.value = '';
+      state.attachedFiles = [];
+      vscode.setState(state);
+      renderAttachedFiles();
+      loadingEl.style.display = 'block';
+      sendBtn.disabled = true;
+      closeAutocomplete();
+    }
+
+    // ── Autocomplete ──────────────────────────────────────────────────
+    function openAutocomplete() {
+      isAutocompleteOpen = true;
+      autocompleteMenu.style.display = 'flex';
+      autocompleteSelectedIndex = 0;
+    }
+
+    function closeAutocomplete() {
+      isAutocompleteOpen = false;
+      autocompleteMenu.style.display = 'none';
+      searchStartPos = -1;
+    }
+
+    function selectFile(file) {
+      if (!state.attachedFiles.find(f => f.fsPath === file.fsPath)) {
+        state.attachedFiles.push({ name: file.name, fsPath: file.fsPath });
+        vscode.setState(state);
+        renderAttachedFiles();
+      }
+      const val = messageInput.value;
+      messageInput.value = val.substring(0, searchStartPos) + val.substring(messageInput.selectionStart);
+      closeAutocomplete();
+      messageInput.focus();
+    }
+
+    function renderAutocomplete(files) {
+      autocompleteMenu.innerHTML = '';
+      if (files.length === 0) {
+        autocompleteMenu.innerHTML = '<div class="ac-item" style="justify-content:center;opacity:0.5;">No files found</div>';
+        return;
+      }
+      files.forEach((file, index) => {
+        const item = document.createElement('div');
+        item.className = 'ac-item' + (index === autocompleteSelectedIndex ? ' selected' : '');
+        item.innerHTML = `
+          <span class="ac-icon">📄</span>
+          <span class="ac-name">${file.name}</span>
+          <span class="ac-path">${file.relativePath}</span>
+        `;
+        item.addEventListener('click', () => selectFile(file));
+        item.addEventListener('mouseover', () => {
+          autocompleteMenu.querySelectorAll('.ac-item').forEach(el => el.classList.remove('selected'));
+          item.classList.add('selected');
+          autocompleteSelectedIndex = index;
+        });
+        autocompleteMenu.appendChild(item);
+      });
+    }
+
+    messageInput.addEventListener('input', () => {
+      const val = messageInput.value;
+      const cursorPos = messageInput.selectionStart;
+      const lastAt = val.lastIndexOf('@', cursorPos - 1);
+      if (lastAt !== -1 && (lastAt === 0 || /\s/.test(val[lastAt - 1]))) {
+        const query = val.substring(lastAt + 1, cursorPos);
+        if (!/\s/.test(query)) {
+          searchStartPos = lastAt;
+          currentSearchTerm = query;
+          openAutocomplete();
+          autocompleteMenu.innerHTML = '<div class="ac-item" style="justify-content:center;opacity:0.5;">Searching...</div>';
+          vscode.postMessage({ type: 'searchFiles', query: currentSearchTerm });
+          return;
+        }
+      }
+      closeAutocomplete();
+    });
+
+    messageInput.addEventListener('keydown', (e) => {
+      if (isAutocompleteOpen) {
+        const items = autocompleteMenu.querySelectorAll('.ac-item');
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          autocompleteSelectedIndex = (autocompleteSelectedIndex + 1) % items.length;
+          items.forEach((el, i) => el.classList.toggle('selected', i === autocompleteSelectedIndex));
+          items[autocompleteSelectedIndex]?.scrollIntoView({ block: 'nearest' });
+          return;
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          autocompleteSelectedIndex = (autocompleteSelectedIndex - 1 + items.length) % items.length;
+          items.forEach((el, i) => el.classList.toggle('selected', i === autocompleteSelectedIndex));
+          items[autocompleteSelectedIndex]?.scrollIntoView({ block: 'nearest' });
+          return;
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          const selectedEl = items[autocompleteSelectedIndex];
+          if (selectedEl && !selectedEl.innerText.includes("No files") && !selectedEl.innerText.includes("Searching")) {
+            selectedEl.click();
+          } else {
+            closeAutocomplete();
+          }
+          return;
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          closeAutocomplete();
+          return;
+        }
+      }
+      if (e.key === 'Enter' && !e.shiftKey && !isAutocompleteOpen) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    sendBtn.addEventListener('click', sendMessage);
+    clearBtn.addEventListener('click', () => {
+      state.messages = [];
+      state.attachedFiles = [];
+      vscode.setState(state);
+      renderMessages();
+      renderAttachedFiles();
+    });
+
+    // ── Message handler from extension ───────────────────────────────
+    window.addEventListener('message', event => {
+      const message = event.data;
+      switch (message.type) {
+
+        case 'status':
+          updateStatus(message.connected);
+          break;
+
+        case 'aiSwitched':
+          aiButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.target === message.target));
+          break;
+
+        case 'available_ais':
+          updateAvailability(message.ais);
+          break;
+
+        // ── STREAMING: partial text arrives while AI is still typing ──
+        case 'partial_response':
+          loadingEl.style.display = 'none'; // hide "AI is typing..." — we show live text instead
+          updateStreamingBubble(message.text);
+          break;
+
+        // ── FINAL: generation complete — finalize the bubble ──
+        case 'response':
+          loadingEl.style.display = 'none';
+          sendBtn.disabled = false;
+          state.messages.push({ role: 'ai', content: message.text });
+          vscode.setState(state);
+          finalizeStreamingBubble(message.text);
+          // Show artifact cards if Claude created any files
+          if (message.artifacts && message.artifacts.length > 0) {
+            const cards = renderArtifactCards(message.artifacts);
+            if (cards) chatHistory.appendChild(cards);
+            scrollToBottom();
+          }
+          break;
+
+        case 'error':
+          loadingEl.style.display = 'none';
+          sendBtn.disabled = false;
+          // Cancel any in-progress stream bubble
+          if (streamingBubble) {
+            streamingBubble.div.classList.remove('streaming');
+            streamingBubble.content.innerHTML = '❌ Error: ' + message.text;
+            streamingBubble = null;
+          } else {
+            const errText = '❌ Error: ' + message.text;
+            state.messages.push({ role: 'ai', content: errText });
+            vscode.setState(state);
+            appendMessageElement('ai', errText);
+          }
+          break;
+
+        case 'thinking':
+          loadingEl.style.display = 'none';
+          appendMessageElement('thinking', message.content);
+          break;
+
+        case 'plan':
+          appendMessageElement('plan', message.content);
+          break;
+
+        case 'action':
+          sendBtn.disabled = false;
+          appendMessageElement('action', message.content);
+          break;
+
+        case 'message':
+          loadingEl.style.display = 'none';
+          sendBtn.disabled = false;
+          state.messages.push({ role: 'ai', content: message.content });
+          vscode.setState(state);
+          appendMessageElement('ai', message.content);
+          break;
+
+        case 'fileResults':
+          if (isAutocompleteOpen && message.query === currentSearchTerm) {
+            renderAutocomplete(message.files);
+          }
+          break;
+      }
+    });
+
+    // Initial render
+    renderMessages();
+    renderAttachedFiles();
+  </script>
+</body>
+</html>
